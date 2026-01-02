@@ -4,20 +4,18 @@ set -e
 
 # set the postgres database host, port, user and password according to the environment
 # and pass them as arguments to the odoo process if not present in the config file
-: ${HOST:=${DB_PORT_5432_TCP_ADDR:='db'}}
-: ${PORT:=${DB_PORT_5432_TCP_PORT:=5432}}
-: ${USER:=${DB_ENV_POSTGRES_USER:=${POSTGRES_USER:='odoo'}}}
-: ${PASSWORD:=${DB_ENV_POSTGRES_PASSWORD:=${POSTGRES_PASSWORD:='odoo18@2024'}}}
 
 # install python packages
 # pip3 install pip --upgrade                # may cause errors
-pip3 install -r /etc/odoo/requirements.txt
+pip3 install --break-system-packages --ignore-installed typing_extensions -r /etc/odoo/requirements.txt
 
 # sed -i 's|raise werkzeug.exceptions.BadRequest(msg)|self.jsonrequest = {}|g' /usr/lib/python3/dist-packages/odoo/http.py
 
 # Install logrotate if not already installed
 if ! dpkg -l | grep -q logrotate; then
-    apt-get update && apt-get install -y logrotate
+    DEBIAN_FRONTEND=noninteractive apt-get update && \
+    apt-get install -y --no-install-recommends logrotate && \
+    apt-get clean && rm -rf /var/lib/apt/lists/*
 fi
 
 # Copy logrotate config
@@ -26,33 +24,45 @@ cp /etc/odoo/logrotate /etc/logrotate.d/odoo
 # Start cron daemon (required for logrotate)
 cron
 
+# Build database arguments from environment variables
 DB_ARGS=()
-function check_config() {
-    param="$1"
-    value="$2"
-    if grep -q -E "^\s*\b${param}\b\s*=" "$ODOO_RC" ; then       
-        value=$(grep -E "^\s*\b${param}\b\s*=" "$ODOO_RC" |cut -d " " -f3|sed 's/["\n\r]//g')
-    fi;
-    DB_ARGS+=("--${param}")
-    DB_ARGS+=("${value}")
-}
-check_config "db_host" "$HOST"
-check_config "db_port" "$PORT"
-check_config "db_user" "$USER"
-check_config "db_password" "$PASSWORD"
+# Support both DB_HOST and HOST for backward compatibility
+if [ -n "$DB_HOST" ]; then
+    DB_ARGS+=("--db_host=$DB_HOST")
+elif [ -n "$HOST" ]; then
+    DB_ARGS+=("--db_host=$HOST")
+fi
+# Support both DB_PORT and PORT for backward compatibility
+if [ -n "$DB_PORT" ]; then
+    DB_ARGS+=("--db_port=$DB_PORT")
+elif [ -n "$PORT" ]; then
+    DB_ARGS+=("--db_port=$PORT")
+else
+    DB_ARGS+=("--db_port=5432")
+fi
+# Support both DB_USER and USER for backward compatibility
+if [ -n "$DB_USER" ]; then
+    DB_ARGS+=("--db_user=$DB_USER")
+elif [ -n "$USER" ]; then
+    DB_ARGS+=("--db_user=$USER")
+fi
+# Support both DB_PASSWORD and PASSWORD for backward compatibility
+if [ -n "$DB_PASSWORD" ]; then
+    DB_ARGS+=("--db_password=$DB_PASSWORD")
+elif [ -n "$PASSWORD" ]; then
+    DB_ARGS+=("--db_password=$PASSWORD")
+fi
+# Support DB_NAME for database name
+if [ -n "$DB_NAME" ]; then
+    DB_ARGS+=("--database=$DB_NAME")
+fi
 
 case "$1" in
     -- | odoo)
         shift
-        if [[ "$1" == "scaffold" ]] ; then
-            exec odoo "$@"
-        else
-            wait-for-psql.py ${DB_ARGS[@]} --timeout=30
-            exec odoo "$@" "${DB_ARGS[@]}"
-        fi
+        exec odoo "$@" "${DB_ARGS[@]}"
         ;;
     -*)
-        wait-for-psql.py ${DB_ARGS[@]} --timeout=30
         exec odoo "$@" "${DB_ARGS[@]}"
         ;;
     *)

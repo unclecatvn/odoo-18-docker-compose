@@ -1,36 +1,29 @@
-version: '2'
+version: '3.8'
 services:
-  db:
-    image: postgres:17
-    user: root
-    environment:
-      - POSTGRES_USER=odoo
-      - POSTGRES_PASSWORD=odoo18@2024
-      - POSTGRES_DB=postgres
-    restart: always             # run as a service
-    volumes:
-        - ./postgresql:/var/lib/postgresql/data
-
   odoo18:
     image: odoo:18
     user: root
-    depends_on:
-      - db
+    container_name: odoo18
     ports:
       - "10018:8069"
       - "20018:8072" # live chat
     tty: true
     command: --
-    environment:
-      - HOST=db
-      - USER=odoo
-      - PASSWORD=odoo18@2024
-      - PIP_BREAK_SYSTEM_PACKAGES=1
+    env_file:
+      - .env
     volumes:
-      #- /etc/timezone:/etc/timezone:ro
-      #- /etc/localtime:/etc/localtime:ro
       - ./entrypoint.sh:/entrypoint.sh
-      - ./addons:/mnt/extra-addons
+      - /root/addons_customs/erp:/mnt/extra-addons/erp
+      - /root/addons_customs/erp-external:/mnt/extra-addons/erp-external
+      - /root/addons_customs/erp-internal:/mnt/extra-addons/erp-internal
       - ./etc:/etc/odoo
+      - /root/.local/share/Odoo/filestore:/etc/odoo/filestore
     restart: always             # run as a service
+    networks:
+      - shared-db-network
+
+networks:
+  shared-db-network:
+    name: shared-db-network
+    external: true
     
